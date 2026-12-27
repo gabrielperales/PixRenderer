@@ -13,10 +13,10 @@ import time
 from pathlib import Path
 
 import numpy as np
-import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from pixrenderer.device import empty_cache, resolve_device
 from pixrenderer.pipeline import MIN_STRENGTH, TEXT_ENCODER, WEIGHTS, PixRenderer
 from pixrenderer.refiner import Refiner
 from pixrenderer.video import VideoWriter, read_image, read_video
@@ -42,7 +42,8 @@ def parse() -> argparse.Namespace:
     p.add_argument("--upscale", action="store_true", help="also write the render at 3840 x 2112, to OUT with _4k added")
     p.add_argument("--weights", default=WEIGHTS, help="Hugging Face repository or local folder")
     p.add_argument("--text-encoder", default=TEXT_ENCODER, help="Hugging Face repository or local folder")
-    p.add_argument("--device", default="cuda")
+    p.add_argument("--device", default="auto", help="auto is the GPU, NVIDIA or AMD")
+    p.add_argument("--compile", action="store_true", help="compile the transformer blocks (faster after the first block)")
     return p.parse_args()
 
 
@@ -52,8 +53,10 @@ def main() -> None:
         raise SystemExit("--fast works with the streaming model only")
     if a.strength != 0 and not MIN_STRENGTH <= a.strength <= 1:
         raise SystemExit(f"--strength goes from {MIN_STRENGTH} to 1, or is 0 to ignore the structure")
-    if a.device.startswith("cuda") and not torch.cuda.is_available():
-        raise SystemExit("no CUDA GPU was found")
+    try:
+        a.device = resolve_device(a.device)
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from None
     prompt = Path(a.prompt).read_text().strip() if a.prompt.endswith(".txt") else a.prompt
     structure, fps = read_video(a.structure, a.max_frames, a.crop, fps=FPS)
     options = {"prompt": prompt, "strength": a.strength, "seed": a.seed}
@@ -65,6 +68,8 @@ def main() -> None:
         options["fast"] = True
 
     renderer = PixRenderer.from_pretrained(a.weights, a.variant, a.text_encoder, a.device)
+    if a.compile:
+        renderer.optimize()
     done, first, start, clip = 0, 0, 0.0, []
     with VideoWriter(a.out, fps) as video:
         for frames in renderer.iterate(structure, **options):
@@ -80,7 +85,7 @@ def main() -> None:
     print(f"\nwrote {a.out}")
     if a.upscale:
         del renderer
-        torch.cuda.empty_cache()
+        empty_cache(a.device)
         upscale(np.concatenate(clip), fps, Path(a.out), a)
 
 

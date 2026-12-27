@@ -11,6 +11,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from .device import resolve_device, shares_memory
 from .models.encoders import TemporalCache
 from .models.refiner import RefinerTransformer
 from .pipeline import WEIGHTS, PixRenderer, _download, _load
@@ -33,7 +34,8 @@ class Refiner:
     def __init__(self, model: RefinerTransformer, offload: bool | None = None):
         self.model = model
         if offload is None:  # the history of a clip takes 36 GB, and all the rest 12
-            offload = self.device.type == "cuda" and torch.cuda.mem_get_info(self.device)[0] < 52 * 2**30
+            offload = self.device.type == "cuda" and not shares_memory(self.device)  # an APU has nowhere to offload to
+            offload = offload and torch.cuda.mem_get_info(self.device)[0] < 52 * 2**30
         self.offload = offload
 
     @property
@@ -47,13 +49,14 @@ class Refiner:
 
     @classmethod
     def from_pretrained(
-        cls, weights: str = WEIGHTS, device: str | torch.device = "cuda", offload: bool | None = None
+        cls, weights: str = WEIGHTS, device: str | torch.device = "auto", offload: bool | None = None
     ) -> Refiner:
         """Load the refiner from the Hugging Face Hub or from a local folder.
 
         With `offload`, the history of a clip, 36 GB, stays in main memory. The refiner then fits a GPU with 24 GB and
         takes longer. This is the default when less than 52 GB are free on the GPU.
         """
+        device = resolve_device(device)
         folder = _download(weights, ["refiner/*", "config.json"])
         with torch.device("meta"):
             model = RefinerTransformer(**json.loads((folder / "config.json").read_text())["refiner"])
