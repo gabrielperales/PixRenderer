@@ -78,8 +78,14 @@ def in_parts(function, *inputs: torch.Tensor, size: int = 8192) -> torch.Tensor:
 
 
 def _rotate(x: torch.Tensor, table: torch.Tensor) -> torch.Tensor:
-    pairs = torch.view_as_complex(x.to(torch.float64).unflatten(-1, (-1, 2)))
-    return torch.view_as_real(pairs * table).flatten(-2).type_as(x)
+    # Float32 real arithmetic instead of float64 complex: the cast to float64
+    # dominated on ROCm, and Inductor cannot codegen complex operators, so
+    # this also unblocks fusion inside compiled blocks.
+    pairs = x.float().unflatten(-1, (-1, 2))
+    cos_sin = torch.view_as_real(table.to(torch.complex64))
+    cos, sin = cos_sin[..., 0], cos_sin[..., 1]
+    a, b = pairs[..., 0], pairs[..., 1]
+    return torch.stack([a * cos - b * sin, a * sin + b * cos], dim=-1).flatten(-2).type_as(x)
 
 
 def rotate(x: torch.Tensor, table: torch.Tensor) -> torch.Tensor:

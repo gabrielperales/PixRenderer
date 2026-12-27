@@ -63,7 +63,7 @@ python scripts/render.py --structure examples/coast/structure.mp4 \
     --first-frame examples/coast/morning.jpg --prompt examples/coast/morning.txt --seed 13 --out render.mp4
 ```
 
-You need a CUDA GPU with 24 GB of memory, or 32 GB for the offline model. The first run downloads our weights (10 GB) and
+You need a GPU with 24 GB of memory, or 32 GB for the offline model: NVIDIA CUDA, or AMD ROCm (see below). The first run downloads our weights (10 GB) and
 the text encoder of Wan2.2-TI2V-5B (11 GB). The example is the [coast road](examples/coast) of the picture above.
 `sunset` and `painted` give the same drive two other looks. Add `--upscale` for the 4K version.
 
@@ -95,6 +95,20 @@ The two-GPU engine with 8-bit weights behind the paper's 25.65 FPS is not part o
   coding agent make them.
 - 🏋️ **Training on your own footage**, all stages and the readout ([guide](docs/training.md)).
 - 📊 **Evaluation** on three benchmarks, with the scores of eight methods ([guide](eval/README.md)).
+
+### AMD ROCm (Strix Halo)
+
+PixRenderer also runs on AMD GPUs through PyTorch for ROCm, which presents them as `cuda`: `--device auto` (the default) picks the GPU from either vendor. Add `--compile` to compile the transformer blocks for faster kernels at the same model, resolution and steps.
+
+Tested on Strix Halo (Ryzen AI MAX+ 395, Radeon 8060S / gfx1151, 128 GB shared memory, ROCm 10.2, PyTorch 2.15) with the coast example at 1280x704, steady fps after the first block:
+
+| preset | eager | `--compile` |
+|---|---|---|
+| default (4 steps, 105 frames) | 0.789 fps | 0.888 fps |
+| default (4 steps, 57 frames) | 0.878 fps | 1.000 fps |
+| `--fast` (57 frames) | 1.12 fps | 1.31 fps |
+
+Peak GTT memory was 21.5 GiB (default) and 18.4 GiB (`--fast`), with no swap. That is offline rendering, not real time: one second of 24 fps video takes roughly 22-30 seconds. 4K upscaling on ROCm is untested.
 
 ## Ways to run
 
